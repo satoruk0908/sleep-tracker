@@ -431,6 +431,36 @@
         <div class="score-hint">1：全くない　←→　5：非常に強い</div>
     </div>
 
+    <div class="form-section">
+        <h2>飲酒</h2>
+        <div class="score-buttons">
+            <button class="score-btn" onclick="selectAlcohol(false)" id="alcohol-no">飲酒なし</button>
+            <button class="score-btn" onclick="selectAlcohol(true)" id="alcohol-yes">飲酒あり</button>
+        </div>
+        <div id="alcohol-timing-wrap" style="margin-top:12px; display:none;">
+            <label style="font-size:11px; color:var(--text-muted); font-weight:500; display:block; margin-bottom:6px;">飲酒時間</label>
+            <div class="score-buttons">
+                <button class="score-btn" onclick="selectAlcoholTiming('朝')" id="alcohol-morning">朝</button>
+                <button class="score-btn" onclick="selectAlcoholTiming('昼')" id="alcohol-noon">昼</button>
+                <button class="score-btn" onclick="selectAlcoholTiming('夜')" id="alcohol-night">夜</button>
+            </div>
+            <div class="form-group" style="margin-top:12px;">
+                <label>飲酒量（g）</label>
+                <input type="number" id="inp-alcohol-amount" min="0" step="0.1" inputmode="decimal" placeholder="例：28">
+                <span class="error-msg" id="alcohol-amount-error"></span>
+            </div>
+        </div>
+    </div>
+
+    <div class="form-section">
+        <h2>寝る前のゲーム・スマホ</h2>
+        <div class="score-buttons">
+            <button class="score-btn" onclick="selectScreen(false)" id="screen-no">なし</button>
+            <button class="score-btn" onclick="selectScreen(true)" id="screen-yes">あり</button>
+        </div>
+        <div class="score-hint">ゲーム・スマホのいずれかがあれば「あり」を選択</div>
+    </div>
+
     <button class="btn btn-primary" onclick="saveRecord()" id="save-btn">💾 保存する</button>
     <button class="btn btn-cancel" onclick="cancelEdit()" id="cancel-btn" style="display:none;">キャンセル</button>
 </div>
@@ -500,6 +530,9 @@ const STORAGE_KEY = 'sleepLogs';
 let editingId = null;
 let deletingId = null;
 let selectedScore = 3;
+let selectedAlcohol = false;
+let selectedAlcoholTiming = '夜';
+let selectedScreen = false;
 let chartPeriod = 7;
 let timelineChart = null;
 let combinedChart = null;
@@ -579,18 +612,26 @@ function initForm() {
     const m = String(today.getMonth()+1).padStart(2,'0');
     const d = String(today.getDate()).padStart(2,'0');
     document.getElementById('inp-date').value = `${y}-${m}-${d}`;
-    document.getElementById('inp-bedtime').value = '21:30';
-    document.getElementById('inp-sleep-onset').value = '22:30';
-    document.getElementById('inp-wakeup').value = '07:15';
+    document.getElementById('inp-bedtime').value = '22:00';
+    document.getElementById('inp-sleep-onset').value = '22:20';
+    document.getElementById('inp-wakeup').value = '07:00';
     document.getElementById('inp-awakenings').value = '';
+    document.getElementById('inp-alcohol-amount').value = '';
+    document.getElementById('alcohol-amount-error').textContent = '';
     document.getElementById('wakeup-error').textContent = '';
     sleepOnsetManuallyEdited = false;
     selectScore(3);
+    selectAlcohol(false);
+    selectAlcoholTiming('夜');
+    selectScreen(false);
 }
 
 function onBedtimeChange() {
     if (!sleepOnsetManuallyEdited) {
-        document.getElementById('inp-sleep-onset').value = document.getElementById('inp-bedtime').value;
+        const bed = timeToMin(document.getElementById('inp-bedtime').value);
+        if (bed !== null) {
+            document.getElementById('inp-sleep-onset').value = minToHHMM(bed + 20);
+        }
     }
 }
 
@@ -603,6 +644,26 @@ function selectScore(s) {
     for (let i = 1; i <= 5; i++) {
         document.getElementById(`score-${i}`).classList.toggle('active', i === s);
     }
+}
+
+function selectAlcohol(hasAlcohol) {
+    selectedAlcohol = hasAlcohol;
+    document.getElementById('alcohol-no').classList.toggle('active', !hasAlcohol);
+    document.getElementById('alcohol-yes').classList.toggle('active', hasAlcohol);
+    document.getElementById('alcohol-timing-wrap').style.display = hasAlcohol ? 'block' : 'none';
+}
+
+function selectAlcoholTiming(timing) {
+    selectedAlcoholTiming = timing;
+    document.getElementById('alcohol-morning').classList.toggle('active', timing === '朝');
+    document.getElementById('alcohol-noon').classList.toggle('active', timing === '昼');
+    document.getElementById('alcohol-night').classList.toggle('active', timing === '夜');
+}
+
+function selectScreen(hasScreen) {
+    selectedScreen = hasScreen;
+    document.getElementById('screen-no').classList.toggle('active', !hasScreen);
+    document.getElementById('screen-yes').classList.toggle('active', hasScreen);
 }
 
 function validate() {
@@ -625,6 +686,17 @@ function validate() {
         return false;
     }
     errEl.textContent = '';
+
+    const amountEl = document.getElementById('inp-alcohol-amount');
+    const amountErr = document.getElementById('alcohol-amount-error');
+    amountErr.textContent = '';
+    if (selectedAlcohol && amountEl.value.trim() !== '') {
+        const amount = Number(amountEl.value);
+        if (!Number.isFinite(amount) || amount < 0) {
+            amountErr.textContent = '飲酒量は0以上の数値で入力してください';
+            return false;
+        }
+    }
     return true;
 }
 
@@ -643,6 +715,12 @@ function saveRecord() {
         awakenings:    document.getElementById('inp-awakenings').value.trim(),
         wakeupTime:    document.getElementById('inp-wakeup').value,
         sleepiessScore: selectedScore,
+        alcohol:       selectedAlcohol,
+        alcoholTiming: selectedAlcohol ? selectedAlcoholTiming : null,
+        alcoholAmount: (selectedAlcohol && document.getElementById('inp-alcohol-amount').value.trim() !== '')
+                        ? Number(document.getElementById('inp-alcohol-amount').value)
+                        : null,
+        screenBeforeBed: selectedScreen,
         createdAt:     Date.now()
     };
 
@@ -685,6 +763,11 @@ function editRecord(id) {
     document.getElementById('wakeup-error').textContent = '';
     sleepOnsetManuallyEdited = true;
     selectScore(r.sleepiessScore || 3);
+    selectAlcohol(r.alcohol === true);
+    selectAlcoholTiming(r.alcoholTiming || '夜');
+    document.getElementById('inp-alcohol-amount').value = (r.alcoholAmount != null) ? r.alcoholAmount : '';
+    document.getElementById('alcohol-amount-error').textContent = '';
+    selectScreen(r.screenBeforeBed === true);
 
     document.getElementById('save-btn').textContent = '💾 更新する';
     document.getElementById('cancel-btn').style.display = 'block';
@@ -885,6 +968,12 @@ function renderRecordsList(logs) {
         const awkLabel = s.hasAwakenings
             ? '<span style="color:var(--warning)">あり</span>'
             : '<span style="color:var(--success)">なし</span>';
+        const alcoholLabel = r.alcohol
+            ? `<span style="color:var(--warning)">あり（${r.alcoholTiming || '夜'}${r.alcoholAmount != null ? '・' + r.alcoholAmount + 'g' : ''}）</span>`
+            : '<span style="color:var(--success)">なし</span>';
+        const screenLabel = r.screenBeforeBed
+            ? '<span style="color:var(--warning)">あり</span>'
+            : '<span style="color:var(--success)">なし</span>';
 
         return `<div class="record-card">
             <div class="record-card-header">
@@ -919,6 +1008,14 @@ function renderRecordsList(logs) {
                     <span class="record-stat-label">眠気スコア</span>
                     <span class="record-stat-value">${renderStars(r.sleepiessScore||3)}</span>
                 </div>
+                <div class="record-stat">
+                    <span class="record-stat-label">飲酒</span>
+                    <span class="record-stat-value">${alcoholLabel}</span>
+                </div>
+                <div class="record-stat">
+                    <span class="record-stat-label">寝る前のスマホ等</span>
+                    <span class="record-stat-value">${screenLabel}</span>
+                </div>
             </div>
         </div>`;
     }).join('');
@@ -945,7 +1042,7 @@ function exportCSV() {
     const logs = getLogs().slice().sort((a,b) => a.date.localeCompare(b.date));
     if (!logs.length) { showToast('出力する記録がありません'); return; }
 
-    const header = ['就寝日','就寝時刻','入眠時刻','中途覚醒時刻','起床時刻','睡眠時間(h)','入眠潜時(分)','睡眠効率(%)','眠気スコア'];
+    const header = ['就寝日','就寝時刻','入眠時刻','中途覚醒時刻','起床時刻','睡眠時間(h)','入眠潜時(分)','睡眠効率(%)','眠気スコア','飲酒','飲酒時間','飲酒量(g)','寝る前ゲーム・スマホ'];
     const rows = logs.map(r => {
         const s = computeStats(r);
         return [
@@ -953,7 +1050,11 @@ function exportCSV() {
             s ? s.sleepDurationH.toFixed(2) : '',
             s ? s.onsetLatencyMin : '',
             s ? s.sleepEfficiency : '',
-            r.sleepiessScore || ''
+            r.sleepiessScore || '',
+            r.alcohol ? 'あり' : 'なし',
+            r.alcohol ? (r.alcoholTiming || '夜') : '',
+            (r.alcohol && r.alcoholAmount != null) ? r.alcoholAmount : '',
+            r.screenBeforeBed ? 'あり' : 'なし'
         ].map(v => `"${String(v).replace(/"/g,'""')}"`).join(',');
     });
 
